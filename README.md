@@ -1,5 +1,7 @@
 # Crownfield Discipleship Academy — Administration System
 
+> **Live site: [https://crownfield-academy.vercel.app](https://crownfield-academy.vercel.app)** ← sign in and view it here
+
 A complete school administration website with three role-based portals, built around the
 **three-stage student journey** from new member to grand graduate.
 
@@ -31,6 +33,17 @@ npm start          # http://localhost:3000
 ```
 
 The SQLite database (`data/school.db`) is created and seeded with demo data on first run.
+
+## Deploying to Vercel
+
+The app runs as a single serverless function (`api/index.js` → the Express app) with
+`vercel.json` routing all traffic through it. Push to a branch and deploy (Vercel CLI,
+dashboard, or the Git integration). Set a `SESSION_SECRET` env variable so sign-in
+sessions stay valid across serverless cold starts.
+
+Note: on Vercel the SQLite file lives in the function's temporary storage (`/tmp`) and is
+re-seeded with demo data on cold starts — perfect for trying the portal, but connect a
+hosted database (Turso, Neon, Vercel Postgres) before using it for real records.
 
 ## Demo accounts
 
