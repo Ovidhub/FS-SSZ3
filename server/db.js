@@ -7,7 +7,7 @@
  * Student journey (3 stages, 21 classes):
  *   1. New Members' School      — Class 1, 2, 3   (three weeks, then inducted)
  *   2. Foundation School        — Class 1 … 9     (then graduate to stage 3)
- *   3. School of Discipleship   — Class 1 … 9     (then grand final graduation 🎓)
+ *   3. School of Discipleship   — Class 1 … 9     (then grand final graduation)
  */
 
 const { DatabaseSync } = require('node:sqlite');
@@ -87,7 +87,7 @@ function milestoneLabel(kind, fromClass, toClass) {
     case 'graduated_to_discipleship':
       return { title: 'Graduated to School of Discipleship', detail: `Completed Foundation School (${from}) and graduated into ${to}` };
     case 'grand_graduation':
-      return { title: 'Grand Final Graduation 🎓', detail: `Completed the School of Discipleship (${from}) — grand final graduate` };
+      return { title: 'Grand Final Graduation', detail: `Completed the School of Discipleship (${from}) — grand final graduate` };
     default:
       return { title: `Promoted to ${toClass?.name || 'next class'}`, detail: `Promoted from ${from} to ${to}` };
   }

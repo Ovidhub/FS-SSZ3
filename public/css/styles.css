@@ -891,6 +891,18 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .btn-icon.promote { color: var(--green-600); border-color: #bfe8cd; background: var(--green-50); }
 .btn-icon.promote:hover { background: var(--green-600); color: #fff; border-color: var(--green-600); }
 
+/* icon sizing wherever small inline icons appear */
+.badge svg { width: 11px; height: 11px; flex: none; }
+.event-icon svg { width: 15px; height: 15px; color: var(--navy-700); }
+.journey-icon svg { width: 22px; height: 22px; color: var(--blue-600); }
+.journey-stage.tone-amber .journey-icon svg { color: var(--amber-500); }
+.journey-stage.tone-violet .journey-icon svg { color: #7c3aed; }
+.demo-cred b { display: inline-flex; align-items: center; gap: 7px; }
+.demo-cred b svg { width: 14px; height: 14px; color: var(--blue-600); }
+.welcome-banner h2 svg { width: 18px; height: 18px; color: var(--amber-500); vertical-align: -3px; }
+.name-cell span svg { width: 11px; height: 11px; vertical-align: -1px; margin-right: 3px; }
+.info-chip svg { flex: none; }
+
 @media (max-width: 820px) {
   .journey { flex-direction: column; }
   .journey-arrow { justify-content: center; padding: 4px 0; }

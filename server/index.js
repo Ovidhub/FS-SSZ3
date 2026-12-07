@@ -421,7 +421,7 @@ app.delete('/api/students/:id', requireAuth, requireRole('principal', 'admin'), 
 /**
  * Apply the next journey step to one student:
  *   promote → induct (into Foundation School) → graduate (to School of
- *   Discipleship) → grand final graduation 🎓
+ *   Discipleship) → grand final graduation
  */
 function promoteStudent(student, userId) {
   if (student.status !== 'active') {
@@ -518,7 +518,7 @@ app.get('/api/students/:id/report', requireAuth, (req, res) => {
       promoted: `Next: promotion to Class ${student.class_level + 1}`,
       inducted: 'Next: induction into Foundation School',
       graduated_to_discipleship: 'Next: graduation into the School of Discipleship',
-      grand_graduation: 'Next: Grand Final Graduation 🎓',
+      grand_graduation: 'Next: Grand Final Graduation',
     };
     progress = {
       stage: st.key,
@@ -526,7 +526,7 @@ app.get('/api/students/:id/report', requireAuth, (req, res) => {
       level: student.class_level,
       stageSize: st.size,
       status: student.status,
-      nextAction: student.status === 'active' && step ? (stepTitles[step.kind] || 'Next: progress') : (student.status === 'graduated' ? 'Grand graduate 🎓' : '—'),
+      nextAction: student.status === 'active' && step ? (stepTitles[step.kind] || 'Next: progress') : (student.status === 'graduated' ? 'Grand graduate' : '—'),
     };
   }
   const events = q.eventsForStudent.all(id);

@@ -85,9 +85,6 @@ function classSelectOptions(classes, selectedId = null) {
     </optgroup>`).join('');
 }
 
-const STAGE_EVENT_ICON = {
-  enrolled: '🌱', promoted: '↗', inducted: '➡', graduated_to_discipleship: '🎓', grand_graduation: '🏆',
-};
 const STAGE_EVENT_LABEL = {
   enrolled: 'Enrolled', promoted: 'Promoted', inducted: 'Inducted',
   graduated_to_discipleship: 'Stage graduation', grand_graduation: 'Grand graduation',
@@ -114,8 +111,8 @@ function promotePlan(student) {
   }
   if (stage === 'discipleship' && level === st.size) {
     return {
-      title: 'Grand Final Graduation 🎓',
-      label: 'Graduate 🎓',
+      title: 'Grand Final Graduation',
+      label: 'Graduate',
       message: `This is the final class. <b>${esc(student.first_name)} ${esc(student.last_name)}</b> will complete the School of Discipleship and receive the <b>grand final graduation</b>.`,
     };
   }
@@ -177,6 +174,25 @@ const I = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>',
   promote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  sprout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21v-8"/><path d="M12 13C12 8.5 8.5 6 4 6c0 5 3.5 7 8 7z"/><path d="M12 13c0-4 3-6.5 7.5-6.5 0 4.5-3 6.5-7.5 6.5z"/></svg>',
+  book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+  bookOpen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
+  trophy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v6a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v2a3 3 0 0 0 3 3"/><path d="M17 6h3v2a3 3 0 0 1-3 3"/></svg>',
+  userPlus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>',
+  login: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>',
+  sparkle: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2z"/><path d="M19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9L19 15z"/></svg>',
+  briefcase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>',
+  folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+};
+
+/* --------------------------- journey event icons --------------------------- */
+
+const STAGE_EVENT_ICON = {
+  enrolled: I.userPlus,
+  promoted: I.promote,
+  inducted: I.login,
+  graduated_to_discipleship: I.cap,
+  grand_graduation: I.trophy,
 };
 
 /* ------------------------------ state ------------------------------ */
@@ -461,13 +477,13 @@ async function pageDashboard(root) {
     <div class="card section-gap" style="margin-top:0;margin-bottom:18px">
       <div class="card-head">
         <div><h3>Student journey</h3><div class="sub">Three stages before the grand final graduation</div></div>
-        <span class="badge badge-amber">🏆 ${j.graduated} grand graduate${j.graduated === 1 ? '' : 's'}</span>
+        <span class="badge badge-amber">${I.trophy} ${j.graduated} grand graduate${j.graduated === 1 ? '' : 's'}</span>
       </div>
       <div class="card-pad">
         <div class="journey">
           ${j.stages.map((st, i) => `
             <div class="journey-stage tone-${STAGE_TONE[st.key] || 'blue'}">
-              <div class="journey-icon">${i === 0 ? '🌱' : i === 1 ? '📖' : '🎓'}</div>
+              <div class="journey-icon">${i === 0 ? I.sprout : i === 1 ? I.book : I.cap}</div>
               <div class="journey-name">${esc(st.name)}</div>
               <div class="journey-count">${st.students}</div>
               <div class="journey-sub">student${st.students === 1 ? '' : 's'} · Class 1–${st.size}</div>
@@ -501,7 +517,7 @@ async function pageDashboard(root) {
   root.innerHTML = `
     <div class="welcome-banner">
       <div>
-        <h2>Welcome back, ${esc(state.user.name.split(' ').slice(-1)[0])} 👋</h2>
+        <h2>Welcome back, ${esc(state.user.name.split(' ').slice(-1)[0])} ${I.sparkle}</h2>
         <p>${isTeacher
           ? 'Enter and manage scores for the classes and subjects assigned to you.'
           : state.user.role === 'principal'
@@ -555,13 +571,13 @@ async function pageStudents(root) {
       <span class="count-pill" id="stu-count">0 students</span>
       <div class="spacer"></div>
       ${canEdit ? `
-        <button class="btn btn-ghost" id="stu-promote-class" hidden>↗ Promote class</button>
+        <button class="btn btn-ghost" id="stu-promote-class" hidden>${I.promote} Promote class</button>
         <button class="btn btn-primary" id="stu-add">${I.plus} Add student</button>` : ''}
     </div>
     ${!canEdit ? `<div class="page-note">${I.info}<div><b>Read-only view.</b> Teachers can see students in their assigned classes.
       Only administrators and the principal can add or edit student records.</div></div>` : `
     <div class="page-note">${I.info}<div><b>Student journey:</b> New Members' School (3 weeks) → Foundation School (9 classes) → School of Discipleship (9 classes) →
-      <b>grand final graduation</b>. Use the ↗ button to promote, induct or graduate each student.</div></div>`}
+      <b>grand final graduation</b>. Use the promote button to promote, induct or graduate each student.</div></div>`}
     <div class="card" id="stu-card">${loadingBlock()}</div>`;
 
   let all = [];
@@ -595,7 +611,7 @@ async function pageStudents(root) {
             <tr>
               <td class="mono">${esc(s.admission_no)}</td>
               <td><div class="name-cell"><div><b>${esc(s.first_name)} ${esc(s.last_name)}</b>
-                <span>${s.status === 'graduated' ? '🏆 Grand graduate' : s.status !== 'active' ? esc(s.status) : 'Student'}</span></div></div></td>
+                <span>${s.status === 'graduated' ? `${I.trophy} Grand graduate` : s.status !== 'active' ? esc(s.status) : 'Student'}</span></div></div></td>
               <td>${s.gender ? `<span class="badge ${s.gender === 'M' ? 'badge-blue' : 'badge-violet'}">${s.gender === 'M' ? 'Male' : 'Female'}</span>` : '—'}</td>
               <td>
                 ${s.class_stage ? stageBadge(s.class_stage) + ` <b style="margin-left:5px">${esc(s.class_name)}</b>` : '<span class="badge badge-gray">Unassigned</span>'}
@@ -655,7 +671,7 @@ async function pageStudents(root) {
       if (!cls) return toast('Choose a class first', 'err');
       return confirmDialog({
         title: `Promote all of ${classLabel(cls)}?`,
-        message: `Every active student in <b>${esc(classLabel(cls))}</b> will move to the next step of the journey${cls.stage === 'discipleship' && cls.level === stageByKey('discipleship').size ? ' and receive their <b>grand final graduation</b> 🎓' : cls.stage === 'new_members' && cls.level === stageByKey('new_members').size ? ' — inducted into <b>Foundation School</b>' : ''}.`,
+        message: `Every active student in <b>${esc(classLabel(cls))}</b> will move to the next step of the journey${cls.stage === 'discipleship' && cls.level === stageByKey('discipleship').size ? ' and receive their <b>grand final graduation</b>' : cls.stage === 'new_members' && cls.level === stageByKey('new_members').size ? ' — inducted into <b>Foundation School</b>' : ''}.`,
         confirmLabel: 'Promote class',
         onConfirm: async () => {
           const res = await api(`/api/classes/${clsId}/promote-all`, { method: 'POST' });
@@ -1400,7 +1416,7 @@ async function renderClasses(pane) {
       return confirmDialog({
         title: `Promote ${classLabel(c)}?`,
         message: `Every active student in <b>${esc(classLabel(c))}</b> (currently ${c.student_count}) will ${next}.`,
-        confirmLabel: next.includes('grand') ? 'Graduate class 🎓' : 'Promote class',
+        confirmLabel: next.includes('grand') ? 'Graduate class' : 'Promote class',
         onConfirm: async () => {
           const res = await api(`/api/classes/${c.id}/promote-all`, { method: 'POST' });
           toast(`${res.title || 'Class promoted'} — ${res.message}`);
@@ -1441,7 +1457,7 @@ function nextStepName(c) {
   const st = stageByKey(c.stage);
   if (c.stage === 'new_members' && c.level === st.size) return 'be inducted into Foundation School · Class 1';
   if (c.stage === 'foundation' && c.level === st.size) return 'graduate into School of Discipleship · Class 1';
-  if (c.stage === 'discipleship' && c.level === st.size) return 'receive their grand final graduation 🎓';
+  if (c.stage === 'discipleship' && c.level === st.size) return 'receive their grand final graduation';
   return `be promoted to ${esc(st.name)} · Class ${c.level + 1}`;
 }
 
