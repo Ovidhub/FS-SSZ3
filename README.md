@@ -1,6 +1,6 @@
 # Crownfield Discipleship Academy — Administration System
 
-> **Live site: [https://crownfield-academy.vercel.app](https://crownfield-academy.vercel.app)** ← sign in and view it here
+> **Live site: [https://fs-ssz3-administrative.vercel.app](https://fs-ssz3-administrative.vercel.app)** ← sign in and view it here
 
 A complete school administration website with three role-based portals, built around the
 **three-stage student journey** from new member to grand graduate.
