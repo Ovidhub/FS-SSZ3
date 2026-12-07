@@ -1,7 +1,7 @@
 'use strict';
 
 /* ============================================================
-   Crownfield Discipleship Academy — Administration SPA
+   FS SSZ3 Administrative — Administration SPA
    ============================================================ */
 
 /* ------------------------------ helpers ------------------------------ */
@@ -1713,7 +1713,7 @@ function bindShell() {
       renderShellUser();
       go('dashboard');
       await navigate();
-      toast('Account created — welcome to Crownfield!');
+      toast('Account created — welcome aboard!');
     } catch (err) {
       errBox.textContent = err.message;
       errBox.hidden = false;

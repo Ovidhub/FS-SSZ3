@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Crownfield Secondary School — Administration System
+ * FS SSZ3 Administrative — Administration System
  * Express API + static SPA frontend.
  *
  * Roles
@@ -130,7 +130,7 @@ app.get('/api/meta', (req, res) => {
     sessions: SESSIONS,
     currentTerm: settings.current_term || CURRENT_TERM,
     currentSession: settings.current_session || CURRENT_SESSION,
-    schoolName: settings.school_name || 'Crownfield Discipleship Academy',
+    schoolName: settings.school_name || 'FS SSZ3 Administrative',
     schoolMotto: settings.school_motto || 'Learn · Grow · Serve',
     stages: STAGES.map((s) => ({ key: s.key, name: s.name, size: s.size, blurb: s.blurb })),
   });
@@ -761,7 +761,7 @@ app.use((err, req, res, next) => {
 // start a plain HTTP server only when run directly (not under Vercel)
 if (require.main === module) {
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Crownfield School Administration System running on http://0.0.0.0:${PORT}`);
+    console.log(`FS SSZ3 Administrative running on http://0.0.0.0:${PORT}`);
   });
 }
 

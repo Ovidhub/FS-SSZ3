@@ -1,4 +1,4 @@
-# Crownfield Discipleship Academy — Administration System
+# FS SSZ3 Administrative — Administration System
 
 > **Live site: [https://fs-ssz3-administrative.vercel.app](https://fs-ssz3-administrative.vercel.app)** ← sign in and view it here
 

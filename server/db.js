@@ -417,7 +417,7 @@ function seed() {
   const insertSetting = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)');
   insertSetting.run('current_session', CURRENT_SESSION);
   insertSetting.run('current_term', CURRENT_TERM);
-  insertSetting.run('school_name', 'Crownfield Discipleship Academy');
+  insertSetting.run('school_name', 'FS SSZ3 Administrative');
   insertSetting.run('school_motto', 'Learn · Grow · Serve');
   insertSetting.run('structure_version', STRUCTURE_VERSION);
 
