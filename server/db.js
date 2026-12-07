@@ -3,6 +3,11 @@
 /**
  * Database layer — uses Node's built-in SQLite (node:sqlite).
  * Creates the schema and seeds demo data on first run.
+ *
+ * Student journey (3 stages, 21 classes):
+ *   1. New Members' School      — Class 1, 2, 3   (three weeks, then inducted)
+ *   2. Foundation School        — Class 1 … 9     (then graduate to stage 3)
+ *   3. School of Discipleship   — Class 1 … 9     (then grand final graduation 🎓)
  */
 
 const { DatabaseSync } = require('node:sqlite');
@@ -12,14 +17,105 @@ const bcrypt = require('bcryptjs');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'school.db');
+const STRUCTURE_VERSION = 'stages-v2';
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
+
+/* ----------------------------- stage model ----------------------------- */
+
+const STAGES = [
+  {
+    key: 'new_members',
+    name: "New Members' School",
+    size: 3,
+    next: 'foundation',
+    blurb: 'Entry-level stage · three weeks of classes before induction',
+  },
+  {
+    key: 'foundation',
+    name: 'Foundation School',
+    size: 9,
+    next: 'discipleship',
+    blurb: 'Nine classes · graduates into the School of Discipleship',
+  },
+  {
+    key: 'discipleship',
+    name: 'School of Discipleship',
+    size: 9,
+    next: null,
+    blurb: 'Nine classes · ends with the grand final graduation',
+  },
+];
+
+const STAGE_BY_KEY = Object.fromEntries(STAGES.map((s) => [s.key, s]));
+const STAGE_KEYS = STAGES.map((s) => s.key);
+
+function stageIndex(key) {
+  return STAGE_KEYS.indexOf(key);
+}
+
+/**
+ * What happens when a student finishes `classRow`.
+ * Returns { kind, stage, level } where kind is one of:
+ *   promoted | inducted | graduated_to_discipleship | grand_graduation
+ */
+function nextStepFor(classRow) {
+  const st = STAGE_BY_KEY[classRow.stage];
+  if (!st) return null;
+  if (classRow.level < st.size) {
+    return { kind: 'promoted', stage: st.key, level: classRow.level + 1 };
+  }
+  const nextKey = st.next;
+  if (!nextKey) return { kind: 'grand_graduation', stage: null, level: null };
+  return {
+    kind: st.key === 'new_members' ? 'inducted' : 'graduated_to_discipleship',
+    stage: nextKey,
+    level: 1,
+  };
+}
+
+/** Human wording for a milestone event. */
+function milestoneLabel(kind, fromClass, toClass) {
+  const from = fromClass ? `${STAGE_BY_KEY[fromClass.stage]?.name || fromClass.stage} · ${fromClass.name}` : '';
+  const to = toClass ? `${STAGE_BY_KEY[toClass.stage]?.name || toClass.stage} · ${toClass.name}` : '';
+  switch (kind) {
+    case 'inducted':
+      return { title: 'Inducted into Foundation School', detail: `Completed New Members' School (${from}) and inducted into ${to}` };
+    case 'graduated_to_discipleship':
+      return { title: 'Graduated to School of Discipleship', detail: `Completed Foundation School (${from}) and graduated into ${to}` };
+    case 'grand_graduation':
+      return { title: 'Grand Final Graduation 🎓', detail: `Completed the School of Discipleship (${from}) — grand final graduate` };
+    default:
+      return { title: `Promoted to ${toClass?.name || 'next class'}`, detail: `Promoted from ${from} to ${to}` };
+  }
+}
 
 /* ------------------------------- schema ------------------------------- */
+
+// Bootstrap settings table so we can version the structure.
+db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);');
+
+const verRow = db.prepare("SELECT value FROM settings WHERE key = 'structure_version'").get();
+if (!verRow || verRow.value !== STRUCTURE_VERSION) {
+  // Structure changed — rebuild demo data from scratch.
+  console.log(`[db] Structure ${STRUCTURE_VERSION}: rebuilding database...`);
+  db.exec('PRAGMA foreign_keys = OFF;');
+  db.exec(`
+    DROP TABLE IF EXISTS scores;
+    DROP TABLE IF EXISTS student_events;
+    DROP TABLE IF EXISTS students;
+    DROP TABLE IF EXISTS teacher_assignments;
+    DROP TABLE IF EXISTS classes;
+    DROP TABLE IF EXISTS subjects;
+    DROP TABLE IF EXISTS users;
+    DROP TABLE IF EXISTS settings;
+  `);
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);');
+}
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
@@ -34,8 +130,11 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE TABLE IF NOT EXISTS classes (
-  id   INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL UNIQUE
+  id    INTEGER PRIMARY KEY AUTOINCREMENT,
+  name  TEXT NOT NULL,
+  stage TEXT NOT NULL CHECK (stage IN ('new_members','foundation','discipleship')),
+  level INTEGER NOT NULL CHECK (level >= 1),
+  UNIQUE (stage, level)
 );
 
 CREATE TABLE IF NOT EXISTS subjects (
@@ -78,14 +177,21 @@ CREATE TABLE IF NOT EXISTS scores (
   UNIQUE (student_id, subject_id, term, session)
 );
 
-CREATE TABLE IF NOT EXISTS settings (
-  key   TEXT PRIMARY KEY,
-  value TEXT NOT NULL
+CREATE TABLE IF NOT EXISTS student_events (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  event      TEXT NOT NULL CHECK (event IN ('enrolled','promoted','inducted','graduated_to_discipleship','grand_graduation')),
+  detail     TEXT NOT NULL DEFAULT '',
+  from_class TEXT NOT NULL DEFAULT '',
+  to_class   TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_students_class ON students(class_id);
 CREATE INDEX IF NOT EXISTS idx_scores_student ON scores(student_id);
 CREATE INDEX IF NOT EXISTS idx_assign_teacher ON teacher_assignments(teacher_id);
+CREATE INDEX IF NOT EXISTS idx_events_student ON student_events(student_id);
 `);
 
 /* ------------------------------- helpers ------------------------------ */
@@ -110,6 +216,9 @@ function isPassing(score) {
   return Number(score) >= 40;
 }
 
+const STAGE_ORDER_SQL =
+  "CASE c.stage WHEN 'new_members' THEN 0 WHEN 'foundation' THEN 1 ELSE 2 END";
+
 /* -------------------------------- seed -------------------------------- */
 
 function seed() {
@@ -126,7 +235,7 @@ function seed() {
 
   // ---- staff ----
   const principalId = insertUser.run(
-    'Mrs. Grace Adeyemi', 'principal@school.edu', '+234 803 555 0101', hash('Principal@123'), 'principal'
+    'Pastor Grace Adeyemi', 'principal@school.edu', '+234 803 555 0101', hash('Principal@123'), 'principal'
   ).lastInsertRowid;
 
   const adminId = insertUser.run(
@@ -149,94 +258,137 @@ function seed() {
     insertUser.run(name, email, phone, hash(pw), 'teacher').lastInsertRowid
   );
 
-  // ---- classes ----
-  const insertClass = db.prepare('INSERT INTO classes (name) VALUES (?)');
-  const classNames = ['JSS 1A', 'JSS 1B', 'JSS 2A', 'JSS 3A', 'SS 1A', 'SS 2A', 'SS 3A'];
-  const classIds = classNames.map((n) => insertClass.run(n).lastInsertRowid);
+  // ---- classes: the 3-stage journey ----
+  const insertClass = db.prepare('INSERT INTO classes (name, stage, level) VALUES (?, ?, ?)');
+  const classAt = {}; // `${stage}:${level}` -> class id
+  for (const st of STAGES) {
+    for (let lvl = 1; lvl <= st.size; lvl++) {
+      const id = insertClass.run(`Class ${lvl}`, st.key, lvl).lastInsertRowid;
+      classAt[`${st.key}:${lvl}`] = id;
+    }
+  }
+  const cid = (stage, level) => classAt[`${stage}:${level}`];
 
-  // ---- subjects ----
+  // ---- subjects (discipleship curriculum) ----
   const insertSubject = db.prepare('INSERT INTO subjects (name) VALUES (?)');
   const subjectNames = [
-    'Mathematics', 'English Language', 'Physics', 'Chemistry', 'Biology',
-    'Economics', 'Government', 'Literature in English', 'Civic Education',
-    'Computer Studies', 'Further Mathematics', 'Geography',
+    'Bible Foundations', 'Prayer & Devotion', "The Believer's Identity",
+    'Evangelism & Missions', 'Church Doctrine', 'Christian Character',
+    'Worship & Ministry', 'Leadership & Service', 'Stewardship & Giving',
+    'The Holy Spirit', 'Faith Foundations', 'Marriage & Family',
   ];
   const subjectIds = subjectNames.map((n) => insertSubject.run(n).lastInsertRowid);
+  const subjectByName = Object.fromEntries(subjectNames.map((n, i) => [n, subjectIds[i]]));
 
   // ---- teacher assignments (teacher -> class + subject) ----
   const insertAssign = db.prepare(
     'INSERT INTO teacher_assignments (teacher_id, class_id, subject_id) VALUES (?, ?, ?)'
   );
   const assignments = [
-    [0, 0, 0], [0, 1, 0], [0, 2, 0],          // Mr. Eze: Maths in JSS1A, JSS1B, JSS2A
-    [1, 0, 1], [1, 1, 1], [1, 3, 1],          // Mrs. Obi: English in JSS1A, JSS1B, JSS3A
-    [2, 4, 2], [2, 5, 2], [2, 6, 2],          // Mr. Adeleke: Physics SS1A, SS2A, SS3A
-    [3, 2, 3], [3, 4, 3],                     // Miss Nwosu: Chemistry JSS2A, SS1A
-    [4, 5, 4], [4, 6, 4],                     // Mr. Musa: Biology SS2A, SS3A
-    [5, 3, 5], [5, 4, 5],                     // Mrs. Uvie: Economics JSS3A, SS1A
+    // t0 Mr. Eze — Bible Foundations across New Members' School + Foundation 1
+    [0, 'new_members', 1, 'Bible Foundations'],
+    [0, 'new_members', 2, 'Bible Foundations'],
+    [0, 'new_members', 3, 'Bible Foundations'],
+    [0, 'foundation', 1, 'Bible Foundations'],
+    // t1 Mrs. Obi — Prayer & Devotion
+    [1, 'new_members', 1, 'Prayer & Devotion'],
+    [1, 'new_members', 2, 'Prayer & Devotion'],
+    [1, 'new_members', 3, 'Prayer & Devotion'],
+    [1, 'foundation', 2, 'Prayer & Devotion'],
+    // t2 Mr. Adeleke — Identity / Faith
+    [2, 'foundation', 1, "The Believer's Identity"],
+    [2, 'foundation', 2, "The Believer's Identity"],
+    [2, 'foundation', 3, "The Believer's Identity"],
+    [2, 'foundation', 4, 'Faith Foundations'],
+    [2, 'foundation', 5, 'Faith Foundations'],
+    // t3 Miss Nwosu — Evangelism / Holy Spirit
+    [3, 'foundation', 6, 'Evangelism & Missions'],
+    [3, 'foundation', 7, 'Evangelism & Missions'],
+    [3, 'foundation', 8, 'Evangelism & Missions'],
+    [3, 'foundation', 9, 'The Holy Spirit'],
+    [3, 'discipleship', 1, 'The Holy Spirit'],
+    // t4 Mr. Musa — Church Doctrine in early Discipleship
+    [4, 'discipleship', 1, 'Church Doctrine'],
+    [4, 'discipleship', 2, 'Church Doctrine'],
+    [4, 'discipleship', 3, 'Church Doctrine'],
+    [4, 'discipleship', 4, 'Church Doctrine'],
+    // t5 Mrs. Uvie — Character / Leadership
+    [5, 'foundation', 3, 'Christian Character'],
+    [5, 'foundation', 6, 'Christian Character'],
+    [5, 'discipleship', 8, 'Leadership & Service'],
+    [5, 'discipleship', 9, 'Leadership & Service'],
   ];
-  for (const [t, c, s] of assignments) insertAssign.run(teacherIds[t], classIds[c], subjectIds[s]);
+  for (const [t, stage, level, subj] of assignments) {
+    insertAssign.run(teacherIds[t], cid(stage, level), subjectByName[subj]);
+  }
 
-  // ---- students ----
+  // ---- students (27) spread across the journey ----
   const insertStudent = db.prepare(
     `INSERT INTO students (admission_no, first_name, last_name, gender, phone, house_address, class_id, created_by)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   );
   const students = [
-    ['Ayo Oghenekaro', 'M', 'JSS 1A', '12 Airport Road, Warri', '+234 810 111 0001'],
-    ['Blessing Etetafe', 'F', 'JSS 1A', '45 Ekpan Road, Effurun', '+234 810 111 0002'],
-    ['Chukwuemeka Obiora', 'M', 'JSS 1A', '8 Okumagba Avenue, Warri', '+234 810 111 0003'],
-    ['Doris Ighoyivwi', 'F', 'JSS 1A', '23 Refinery Road, Ekpan', '+234 810 111 0004'],
-    ['Emeka Nwachukwu', 'M', 'JSS 1B', '77 PTI Road, Effurun', '+234 810 111 0005'],
-    ['Funanya Adebayo', 'F', 'JSS 1B', '19 Jakpa Road, Uvwie', '+234 810 111 0006'],
-    ['Godwin Okiemute', 'M', 'JSS 1B', '3 Estate Road, Ogunu', '+234 810 111 0007'],
-    ['Hauwa Sanni', 'F', 'JSS 2A', '56 NPA Expressway, Warri', '+234 810 111 0008'],
-    ['Ifeanyi Uzoma', 'M', 'JSS 2A', '14 Odiete Road, Iyara', '+234 810 111 0009'],
-    ['Janet Eguvwe', 'F', 'JSS 2A', '31 Giwa-Amu Road, Warri', '+234 810 111 0010'],
-    ['Kelvin Atakpa', 'M', 'JSS 3A', '2 Enerhen Junction, Uvwie', '+234 810 111 0011'],
-    ['Linda Ofuoma', 'F', 'JSS 3A', '40 Sapele Road, Warri', '+234 810 111 0012'],
-    ['Michael Ezeani', 'M', 'JSS 3A', '9 Ugborikoko Road, Effurun', '+234 810 111 0013'],
-    ['Ngozi Umukoro', 'F', 'SS 1A', '61 Okere Road, Warri', '+234 810 111 0014'],
-    ['Osas Igbinedion', 'M', 'SS 1A', '27 Otovwodo Road, Ughelli', '+234 810 111 0015'],
-    ['Patience Akpomiemie', 'F', 'SS 1A', '15 Ekurede-Urhobo Road, Warri', '+234 810 111 0016'],
-    ['Quadri Bello', 'M', 'SS 2A', '33 Mofor Junction, Uvwie', '+234 810 111 0017'],
-    ['Rita Ovwodo', 'F', 'SS 2A', '10 Deco Road, Warri', '+234 810 111 0018'],
-    ['Samuel Oghenegare', 'M', 'SS 2A', '48 Eburu Street, Iyara', '+234 810 111 0019'],
-    ['Tonia Emeka', 'F', 'SS 3A', '22 Shell Road, Ogunu', '+234 810 111 0020'],
-    ['Uche Okonkwo', 'M', 'SS 3A', '5 Ajamimogha Road, Warri', '+234 810 111 0021'],
-    ['Victory Tiebi', 'F', 'SS 3A', '18 Pessu Market Road, Warri', '+234 810 111 0022'],
+    // name, gender, stage, level, address, phone
+    ['Ayo Oghenekaro', 'M', 'new_members', 1, '12 Airport Road, Warri', '+234 810 111 0001'],
+    ['Blessing Etetafe', 'F', 'new_members', 1, '45 Ekpan Road, Effurun', '+234 810 111 0002'],
+    ['Chukwuemeka Obiora', 'M', 'new_members', 1, '8 Okumagba Avenue, Warri', '+234 810 111 0003'],
+    ['Hauwa Sani', 'F', 'new_members', 1, '56 NPA Expressway, Warri', '+234 810 111 0026'],
+    ['Doris Ighoyivwi', 'F', 'new_members', 2, '23 Refinery Road, Ekpan', '+234 810 111 0004'],
+    ['Emeka Nwachukwu', 'M', 'new_members', 2, '77 PTI Road, Effurun', '+234 810 111 0005'],
+    ['Funanya Adebayo', 'F', 'new_members', 2, '19 Jakpa Road, Uvwie', '+234 810 111 0006'],
+    ['Godwin Okiemute', 'M', 'new_members', 3, '3 Estate Road, Ogunu', '+234 810 111 0007'],
+    ['Janet Eguvwe', 'F', 'new_members', 3, '31 Giwa-Amu Road, Warri', '+234 810 111 0010'],
+    ['Ifeanyi Uzoma', 'M', 'foundation', 1, '14 Odiete Road, Iyara', '+234 810 111 0009'],
+    ['Grace Asanuvwie', 'F', 'foundation', 1, '25 Ajamogha Layout, Warri', '+234 810 111 0027'],
+    ['Peter Okoro', 'M', 'foundation', 1, '14 Okere-Urhobo Road, Warri', '+234 810 111 0028'],
+    ['Kelvin Atakpa', 'M', 'foundation', 2, '2 Enerhen Junction, Uvwie', '+234 810 111 0011'],
+    ['Linda Ofuoma', 'F', 'foundation', 2, '40 Sapele Road, Warri', '+234 810 111 0012'],
+    ['Michael Ezeani', 'M', 'foundation', 3, '9 Ugborikoko Road, Effurun', '+234 810 111 0013'],
+    ['Ngozi Umukoro', 'F', 'foundation', 3, '61 Okere Road, Warri', '+234 810 111 0014'],
+    ['Osas Igbinedion', 'M', 'foundation', 4, '27 Otovwodo Road, Ughelli', '+234 810 111 0015'],
+    ['Patience Akpomiemie', 'F', 'foundation', 5, '15 Ekurede-Urhobo Road, Warri', '+234 810 111 0016'],
+    ['Quadri Bello', 'M', 'foundation', 5, '33 Mofor Junction, Uvwie', '+234 810 111 0017'],
+    ['Rita Ovwodo', 'F', 'foundation', 6, '10 Deco Road, Warri', '+234 810 111 0018'],
+    ['Samuel Oghenegare', 'M', 'foundation', 7, '48 Eburu Street, Iyara', '+234 810 111 0019'],
+    ['Tonia Emeka', 'F', 'foundation', 8, '22 Shell Road, Ogunu', '+234 810 111 0020'],
+    ['Uche Okonkwo', 'M', 'foundation', 9, '5 Ajamimogha Road, Warri', '+234 810 111 0021'],
+    ['Victory Tiebi', 'F', 'discipleship', 6, '18 Pessu Market Road, Warri', '+234 810 111 0022'],
+    ['William Ereyitomi', 'M', 'discipleship', 7, '7 Esisi Road, Warri', '+234 810 111 0023'],
+    ['Rachel Onoriode', 'F', 'discipleship', 8, '31 Aladja Road, Udu', '+234 810 111 0024'],
+    ['Yusuf Abdullahi', 'M', 'discipleship', 9, '12 Hausa Quarters, Warri', '+234 810 111 0025'],
   ];
 
-  const classByName = Object.fromEntries(classNames.map((n, i) => [n, classIds[i]]));
+  const insertEvent = db.prepare(
+    `INSERT INTO student_events (student_id, event, detail, from_class, to_class, created_by)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  );
+
   const studentIds = [];
   let admSeq = 2026001;
-  for (const [name, gender, cls, address, phone] of students) {
+  for (const [name, gender, stage, level, address, phone] of students) {
     const [first, last] = name.split(' ');
+    const classId = cid(stage, level);
     const id = insertStudent.run(
-      `SCH-${admSeq++}`, first, last, gender, phone, address, classByName[cls], adminId
+      `SCH-${admSeq++}`, first, last, gender, phone, address, classId, adminId
     ).lastInsertRowid;
-    studentIds.push({ id, classId: classByName[cls], first, last });
+    const st = STAGE_BY_KEY[stage];
+    const label = `${st.name} · Class ${level}`;
+    insertEvent.run(id, 'enrolled', `Enrolled at ${label}`, '', label, adminId);
+    studentIds.push({ id, stage, level, first, last });
   }
 
-  // ---- scores: realistic First Term scores for core subjects per class ----
+  // ---- scores: 2–3 subjects per student from their stage curriculum ----
   const insertScore = db.prepare(
     `INSERT INTO scores (student_id, subject_id, term, session, score, updated_by)
      VALUES (?, ?, ?, ?, ?, ?)`
   );
-  const subjectByName = Object.fromEntries(subjectNames.map((n, i) => [n, subjectIds[i]]));
-
-  // subjects taught per class (from the assignment table plus extras for richer reports)
-  const classSubjects = {
-    [classIds[0]]: ['Mathematics', 'English Language'],
-    [classIds[1]]: ['Mathematics', 'English Language'],
-    [classIds[2]]: ['Mathematics', 'Chemistry'],
-    [classIds[3]]: ['English Language', 'Economics'],
-    [classIds[4]]: ['Physics', 'Chemistry', 'Economics'],
-    [classIds[5]]: ['Physics', 'Biology'],
-    [classIds[6]]: ['Physics', 'Biology'],
+  const stagePool = {
+    new_members: ['Bible Foundations', 'Prayer & Devotion', "The Believer's Identity"],
+    foundation: ['Evangelism & Missions', 'Church Doctrine', 'Christian Character', 'Faith Foundations', 'The Holy Spirit'],
+    discipleship: ['Worship & Ministry', 'Leadership & Service', 'Stewardship & Giving', 'Marriage & Family'],
   };
+  const stageBase = { new_members: 66, foundation: 61, discipleship: 68 };
 
-  // deterministic pseudo-random scores so demo data is stable across runs
   let seedNum = 7;
   const randScore = (base) => {
     seedNum = (seedNum * 1103515245 + 12345) % 2147483648;
@@ -244,16 +396,13 @@ function seed() {
     return Math.max(15, Math.min(99, base + drift));
   };
 
-  const classBase = {
-    [classIds[0]]: 62, [classIds[1]]: 58, [classIds[2]]: 60, [classIds[3]]: 55,
-    [classIds[4]]: 64, [classIds[5]]: 66, [classIds[6]]: 68,
-  };
-
   for (const s of studentIds) {
-    for (const subjName of classSubjects[s.classId] || []) {
+    const pool = stagePool[s.stage];
+    const count = 2 + (s.id % 2); // 2 or 3 subjects
+    for (let i = 0; i < count; i++) {
       insertScore.run(
-        s.id, subjectByName[subjName], CURRENT_TERM, CURRENT_SESSION,
-        randScore(classBase[s.classId]), adminId
+        s.id, subjectByName[pool[(s.id + i) % pool.length]],
+        CURRENT_TERM, CURRENT_SESSION, randScore(stageBase[s.stage]), adminId
       );
     }
   }
@@ -262,10 +411,11 @@ function seed() {
   const insertSetting = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)');
   insertSetting.run('current_session', CURRENT_SESSION);
   insertSetting.run('current_term', CURRENT_TERM);
-  insertSetting.run('school_name', 'Crownfield Secondary School');
-  insertSetting.run('school_motto', 'Knowledge · Discipline · Excellence');
+  insertSetting.run('school_name', 'Crownfield Discipleship Academy');
+  insertSetting.run('school_motto', 'Learn · Grow · Serve');
+  insertSetting.run('structure_version', STRUCTURE_VERSION);
 
-  console.log(`[db] Seeded ${studentIds.length} students, ${teachers.length} teachers, ${classNames.length} classes.`);
+  console.log(`[db] Seeded ${studentIds.length} students, ${teachers.length} teachers, ${Object.keys(classAt).length} classes across 3 stages.`);
 }
 
 seed();
@@ -285,9 +435,10 @@ const q = {
   updateUserProfile: db.prepare('UPDATE users SET name = ?, phone = ? WHERE id = ?'),
   deleteUser: db.prepare('DELETE FROM users WHERE id = ?'),
 
-  listClasses: db.prepare('SELECT * FROM classes ORDER BY name'),
+  listClasses: db.prepare(`SELECT * FROM classes ORDER BY ${STAGE_ORDER_SQL.replace(/c\./g, '')}, level`),
   classById: db.prepare('SELECT * FROM classes WHERE id = ?'),
-  insertClass: db.prepare('INSERT INTO classes (name) VALUES (?)'),
+  findClassByStageLevel: db.prepare('SELECT * FROM classes WHERE stage = ? AND level = ?'),
+  insertClass: db.prepare('INSERT INTO classes (name, stage, level) VALUES (?, ?, ?)'),
   updateClass: db.prepare('UPDATE classes SET name = ? WHERE id = ?'),
   deleteClass: db.prepare('DELETE FROM classes WHERE id = ?'),
 
@@ -299,20 +450,22 @@ const q = {
 
   listAssignments: db.prepare(`
     SELECT ta.id, ta.teacher_id, ta.class_id, ta.subject_id,
-           u.name AS teacher_name, c.name AS class_name, s.name AS subject_name
+           u.name AS teacher_name, c.name AS class_name, c.stage AS class_stage, c.level AS class_level,
+           s.name AS subject_name
     FROM teacher_assignments ta
     JOIN users u ON u.id = ta.teacher_id
     JOIN classes c ON c.id = ta.class_id
     JOIN subjects s ON s.id = ta.subject_id
-    ORDER BY u.name, c.name, s.name
+    ORDER BY u.name, ${STAGE_ORDER_SQL}, c.level, s.name
   `),
   assignmentsForTeacher: db.prepare(`
-    SELECT ta.id, ta.class_id, ta.subject_id, c.name AS class_name, s.name AS subject_name
+    SELECT ta.id, ta.class_id, ta.subject_id, c.name AS class_name, c.stage AS class_stage,
+           c.level AS class_level, s.name AS subject_name
     FROM teacher_assignments ta
     JOIN classes c ON c.id = ta.class_id
     JOIN subjects s ON s.id = ta.subject_id
     WHERE ta.teacher_id = ?
-    ORDER BY c.name, s.name
+    ORDER BY ${STAGE_ORDER_SQL}, c.level, s.name
   `),
   insertAssignment: db.prepare(
     'INSERT OR IGNORE INTO teacher_assignments (teacher_id, class_id, subject_id) VALUES (?, ?, ?)'
@@ -323,15 +476,16 @@ const q = {
   deleteAssignment: db.prepare('DELETE FROM teacher_assignments WHERE id = ?'),
 
   listStudents: db.prepare(`
-    SELECT st.*, c.name AS class_name
+    SELECT st.*, c.name AS class_name, c.stage AS class_stage, c.level AS class_level
     FROM students st LEFT JOIN classes c ON c.id = st.class_id
-    ORDER BY c.name, st.last_name, st.first_name
+    ORDER BY ${STAGE_ORDER_SQL}, c.level, st.last_name, st.first_name
   `),
   studentById: db.prepare(`
-    SELECT st.*, c.name AS class_name
+    SELECT st.*, c.name AS class_name, c.stage AS class_stage, c.level AS class_level
     FROM students st LEFT JOIN classes c ON c.id = st.class_id
     WHERE st.id = ?
   `),
+  studentsInClass: db.prepare("SELECT * FROM students WHERE class_id = ? AND status = 'active'"),
   insertStudent: db.prepare(`
     INSERT INTO students (admission_no, first_name, last_name, gender, phone, house_address, class_id, created_by)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -341,6 +495,8 @@ const q = {
     SET first_name = ?, last_name = ?, gender = ?, phone = ?, house_address = ?, class_id = ?, status = ?
     WHERE id = ?
   `),
+  moveStudentToClass: db.prepare('UPDATE students SET class_id = ? WHERE id = ?'),
+  graduateStudent: db.prepare("UPDATE students SET status = 'graduated' WHERE id = ?"),
   deleteStudent: db.prepare('DELETE FROM students WHERE id = ?'),
   nextAdmissionSeq: db.prepare(
     `SELECT value FROM settings WHERE key = 'admission_seq'`
@@ -349,6 +505,26 @@ const q = {
     `INSERT INTO settings (key, value) VALUES ('admission_seq', ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`
   ),
+
+  insertEvent: db.prepare(
+    `INSERT INTO student_events (student_id, event, detail, from_class, to_class, created_by)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ),
+  eventsForStudent: db.prepare(`
+    SELECT se.*, u.name AS created_by_name
+    FROM student_events se LEFT JOIN users u ON u.id = se.created_by
+    WHERE se.student_id = ?
+    ORDER BY se.created_at DESC, se.id DESC
+    LIMIT 25
+  `),
+  recentMilestones: db.prepare(`
+    SELECT se.*, st.first_name || ' ' || st.last_name AS student_name, st.admission_no
+    FROM student_events se
+    JOIN students st ON st.id = se.student_id
+    WHERE se.event IN ('inducted','graduated_to_discipleship','grand_graduation')
+    ORDER BY se.created_at DESC, se.id DESC
+    LIMIT 6
+  `),
 
   scoresForClass: db.prepare(`
     SELECT sc.*, st.first_name, st.last_name, st.admission_no, sub.name AS subject_name,
@@ -380,7 +556,8 @@ const q = {
   recentScores: db.prepare(`
     SELECT sc.id, sc.score, sc.subject_id, sc.term, sc.session, sc.updated_at,
            st.first_name || ' ' || st.last_name AS student_name, st.admission_no,
-           sub.name AS subject_name, c.id AS class_id, c.name AS class_name, u.name AS updated_by_name
+           sub.name AS subject_name, c.id AS class_id, c.name AS class_name,
+           c.stage AS class_stage, u.name AS updated_by_name
     FROM scores sc
     JOIN students st ON st.id = sc.student_id
     JOIN subjects sub ON sub.id = sc.subject_id
@@ -398,16 +575,24 @@ const q = {
       (SELECT COUNT(*) FROM subjects) AS subjects,
       (SELECT COUNT(*) FROM scores WHERE term = ? AND session = ?) AS score_entries
   `),
+  stageCounts: db.prepare(`
+    SELECT c.stage, COUNT(st.id) AS students
+    FROM classes c
+    LEFT JOIN students st ON st.class_id = c.id AND st.status = 'active'
+    GROUP BY c.stage
+  `),
+  graduatedCount: db.prepare("SELECT COUNT(*) AS n FROM students WHERE status = 'graduated'"),
   avgByClass: db.prepare(`
-    SELECT c.id, c.name,
+    SELECT c.id, c.name, c.stage, c.level,
            ROUND(AVG(sc.score), 1) AS avg_score,
            COUNT(sc.id) AS entries,
-           SUM(CASE WHEN sc.score >= 40 THEN 1 ELSE 0 END) AS passes
+           SUM(CASE WHEN sc.score >= 40 THEN 1 ELSE 0 END) AS passes,
+           (SELECT COUNT(*) FROM students s2 WHERE s2.class_id = c.id AND s2.status = 'active') AS student_count
     FROM classes c
     LEFT JOIN students st ON st.class_id = c.id
     LEFT JOIN scores sc ON sc.student_id = st.id AND sc.term = ? AND sc.session = ?
-    GROUP BY c.id, c.name
-    ORDER BY c.name
+    GROUP BY c.id
+    ORDER BY ${STAGE_ORDER_SQL}, c.level
   `),
   avgBySubject: db.prepare(`
     SELECT s.id, s.name,
@@ -419,7 +604,8 @@ const q = {
     ORDER BY avg_score DESC
   `),
   topStudents: db.prepare(`
-    SELECT st.id, st.admission_no, st.first_name || ' ' || st.last_name AS name, c.name AS class_name,
+    SELECT st.id, st.admission_no, st.first_name || ' ' || st.last_name AS name,
+           c.name AS class_name, c.stage AS class_stage, c.level AS class_level, c.id AS class_id,
            ROUND(AVG(sc.score), 1) AS avg_score, COUNT(sc.id) AS subjects_taken
     FROM students st
     JOIN scores sc ON sc.student_id = st.id AND sc.term = ? AND sc.session = ?
@@ -441,4 +627,7 @@ const q = {
   ),
 };
 
-module.exports = { db, q, TERMS, CURRENT_SESSION, CURRENT_TERM, gradeFor, isPassing };
+module.exports = {
+  db, q, STAGES, STAGE_BY_KEY, nextStepFor, milestoneLabel,
+  TERMS, CURRENT_SESSION, CURRENT_TERM, gradeFor, isPassing,
+};

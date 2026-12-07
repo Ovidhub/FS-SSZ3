@@ -15,7 +15,8 @@ const cookieParser = require('cookie-parser');
 const path = require('path');
 
 const {
-  db, q, TERMS, CURRENT_SESSION, CURRENT_TERM, gradeFor, isPassing,
+  db, q, STAGES, STAGE_BY_KEY, nextStepFor, milestoneLabel,
+  TERMS, CURRENT_SESSION, CURRENT_TERM, gradeFor, isPassing,
 } = require('./db');
 const {
   attachUser, requireAuth, requireRole, setSession, clearSession, hashPassword, checkPassword,
@@ -128,8 +129,9 @@ app.get('/api/meta', (req, res) => {
     sessions: SESSIONS,
     currentTerm: settings.current_term || CURRENT_TERM,
     currentSession: settings.current_session || CURRENT_SESSION,
-    schoolName: settings.school_name || 'Crownfield Secondary School',
-    schoolMotto: settings.school_motto || 'Knowledge · Discipline · Excellence',
+    schoolName: settings.school_name || 'Crownfield Discipleship Academy',
+    schoolMotto: settings.school_motto || 'Learn · Grow · Serve',
+    stages: STAGES.map((s) => ({ key: s.key, name: s.name, size: s.size, blurb: s.blurb })),
   });
 });
 
@@ -139,6 +141,8 @@ app.patch('/api/settings', requireAuth, requireRole('principal'), (req, res) => 
     if (req.body[key] !== undefined) {
       const val = cleanStr(req.body[key], 120);
       if (!val) return bad(res, `${key} cannot be empty`);
+      if (key === 'current_term' && !TERMS.includes(val)) return bad(res, 'Invalid term');
+      if (key === 'current_session' && !SESSIONS.includes(val)) return bad(res, 'Invalid session');
       q.upsertSetting.run(key, val);
     }
   }
@@ -228,12 +232,19 @@ app.get('/api/classes', requireAuth, (req, res) => {
 
 app.post('/api/classes', requireAuth, requireRole('principal'), (req, res) => {
   const name = cleanStr(req.body.name, 60);
-  if (!name) return bad(res, 'Class name is required');
+  const stage = cleanStr(req.body.stage, 30);
+  const level = intParam(req.body.level);
+
+  if (!STAGE_BY_KEY[stage]) return bad(res, 'Stage must be New Members\' School, Foundation School or School of Discipleship');
+  if (!level || level > STAGE_BY_KEY[stage].size) {
+    return bad(res, `Level must be between 1 and ${STAGE_BY_KEY[stage].size} for ${STAGE_BY_KEY[stage].name}`);
+  }
+  const label = name || `Class ${level}`;
   try {
-    const info = q.insertClass.run(name);
-    res.status(201).json({ class: { id: Number(info.lastInsertRowid), name } });
+    const info = q.insertClass.run(label, stage, level);
+    res.status(201).json({ class: { id: Number(info.lastInsertRowid), name: label, stage, level } });
   } catch {
-    return bad(res, 'A class with this name already exists', 409);
+    return bad(res, `${STAGE_BY_KEY[stage].name} already has a Class ${level}`, 409);
   }
 });
 
@@ -404,7 +415,82 @@ app.delete('/api/students/:id', requireAuth, requireRole('principal', 'admin'), 
   res.json({ ok: true });
 });
 
-/** One student's full report card (scores across subjects). */
+/* --------------------- student journey / progression --------------------- */
+
+/**
+ * Apply the next journey step to one student:
+ *   promote → induct (into Foundation School) → graduate (to School of
+ *   Discipleship) → grand final graduation 🎓
+ */
+function promoteStudent(student, userId) {
+  if (student.status !== 'active') {
+    return { status: 409, error: 'Only active students can move to the next stage' };
+  }
+  if (!student.class_id || !student.class_stage) {
+    return { status: 409, error: 'This student is not in a class yet' };
+  }
+  const fromClass = { stage: student.class_stage, level: student.class_level, name: student.class_name };
+  const step = nextStepFor(fromClass);
+  if (!step) return { status: 409, error: 'No next step for this class' };
+
+  const fromLabel = `${STAGE_BY_KEY[fromClass.stage].name} · ${fromClass.name}`;
+
+  if (step.kind === 'grand_graduation') {
+    const label = milestoneLabel(step.kind, fromClass, null);
+    q.graduateStudent.run(student.id);
+    q.insertEvent.run(student.id, step.kind, label.detail, fromLabel, 'Grand Graduation', userId);
+    return { kind: step.kind, title: label.title, message: label.detail };
+  }
+
+  const toClass = q.findClassByStageLevel.get(step.stage, step.level);
+  if (!toClass) {
+    return {
+      status: 409,
+      error: `Please create ${STAGE_BY_KEY[step.stage].name} · Class ${step.level} first (Classes & Subjects)`,
+    };
+  }
+  const label = milestoneLabel(step.kind, fromClass, toClass);
+  const toLabel = `${STAGE_BY_KEY[toClass.stage].name} · ${toClass.name}`;
+  q.moveStudentToClass.run(toClass.id, student.id);
+  q.insertEvent.run(
+    student.id,
+    step.kind === 'promoted' ? 'promoted' : step.kind,
+    label.detail, fromLabel, toLabel, userId
+  );
+  return { kind: step.kind, title: label.title, message: label.detail };
+}
+
+app.post('/api/students/:id/promote', requireAuth, requireRole('principal', 'admin'), (req, res) => {
+  const id = intParam(req.params.id);
+  const student = id && q.studentById.get(id);
+  if (!student) return bad(res, 'Student not found', 404);
+
+  const result = promoteStudent(student, req.user.id);
+  if (result.error) return bad(res, result.error, result.status || 400);
+  res.json({ ok: true, event: result.kind, title: result.title, message: result.message, student: q.studentById.get(id) });
+});
+
+app.post('/api/classes/:id/promote-all', requireAuth, requireRole('principal', 'admin'), (req, res) => {
+  const id = intParam(req.params.id);
+  const cls = id && q.classById.get(id);
+  if (!cls) return bad(res, 'Class not found', 404);
+
+  const roster = q.studentsInClass.all(id);
+  if (!roster.length) return bad(res, 'There are no active students in this class');
+
+  const summary = { promoted: 0, inducted: 0, graduated_to_discipleship: 0, grand_graduation: 0, errors: 0 };
+  let title = '';
+  for (const row of roster) {
+    const student = q.studentById.get(row.id);
+    const result = promoteStudent(student, req.user.id);
+    if (result.error) { summary.errors++; continue; }
+    summary[result.kind]++;
+    title = result.title;
+  }
+  res.json({ ok: true, summary, title, message: `Processed ${roster.length} student${roster.length === 1 ? '' : 's'}` });
+});
+
+/** One student's full report card (scores across subjects + journey history). */
 app.get('/api/students/:id/report', requireAuth, (req, res) => {
   const id = intParam(req.params.id);
   const student = id && q.studentById.get(id);
@@ -421,7 +507,30 @@ app.get('/api/students/:id/report', requireAuth, (req, res) => {
     ...s, grade: gradeFor(s.score), pass: isPassing(s.score),
   }));
   const avg = scores.length ? Math.round((scores.reduce((a, s) => a + s.score, 0) / scores.length) * 10) / 10 : null;
-  res.json({ student, scores, average: avg, term, session });
+
+  // journey progress
+  let progress = null;
+  if (student.class_stage) {
+    const st = STAGE_BY_KEY[student.class_stage];
+    const step = nextStepFor({ stage: student.class_stage, level: student.class_level });
+    const stepTitles = {
+      promoted: `Next: promotion to Class ${student.class_level + 1}`,
+      inducted: 'Next: induction into Foundation School',
+      graduated_to_discipleship: 'Next: graduation into the School of Discipleship',
+      grand_graduation: 'Next: Grand Final Graduation 🎓',
+    };
+    progress = {
+      stage: st.key,
+      stageName: st.name,
+      level: student.class_level,
+      stageSize: st.size,
+      status: student.status,
+      nextAction: student.status === 'active' && step ? (stepTitles[step.kind] || 'Next: progress') : (student.status === 'graduated' ? 'Grand graduate 🎓' : '—'),
+    };
+  }
+  const events = q.eventsForStudent.all(id);
+
+  res.json({ student, scores, average: avg, term, session, progress, events });
 });
 
 /* ================================ SCORES ============================== */
@@ -536,6 +645,20 @@ app.get('/api/dashboard', requireAuth, (req, res) => {
     session,
   };
 
+  // the 3-stage student journey
+  const stageCounts = Object.fromEntries(q.stageCounts.all().map((r) => [r.stage, r.students]));
+  const journey = {
+    stages: STAGES.map((s) => ({
+      key: s.key,
+      name: s.name,
+      size: s.size,
+      blurb: s.blurb,
+      students: stageCounts[s.key] || 0,
+    })),
+    graduated: q.graduatedCount.get().n,
+    milestones: q.recentMilestones.all(),
+  };
+
   if (req.user.role === 'teacher') {
     const mine = teacherScope(req.user.id);
     const classIds = [...new Set(mine.map((a) => a.class_id))];
@@ -559,6 +682,7 @@ app.get('/api/dashboard', requireAuth, (req, res) => {
 
     return res.json({
       stats: { ...stats, myStudents, myClasses: classIds.length, mySubjects: subjectIds.length, myAvg: count ? Math.round((total / count) * 10) / 10 : null },
+      journey,
       assignments: mine,
       topStudents: q.topStudents.all(term, session).slice(0, 5),
       recent,
@@ -567,6 +691,7 @@ app.get('/api/dashboard', requireAuth, (req, res) => {
 
   res.json({
     stats,
+    journey,
     avgByClass: q.avgByClass.all(term, session),
     avgBySubject: q.avgBySubject.all(term, session).filter((s) => s.avg_score != null),
     topStudents: q.topStudents.all(term, session).slice(0, 5),
@@ -590,10 +715,10 @@ app.get('/api/reports', requireAuth, requireRole('principal', 'admin'), (req, re
     avg_score: c.avg_score ?? null,
   }));
 
-  // top student per class
+  // top student per class (names like "Class 1" repeat across stages — key by id)
   const topPerClass = {};
   for (const row of q.topStudents.all(term, session)) {
-    if (!topPerClass[row.class_name]) topPerClass[row.class_name] = row;
+    if (row.class_id && !topPerClass[row.class_id]) topPerClass[row.class_id] = row;
   }
 
   res.json({
@@ -605,7 +730,7 @@ app.get('/api/reports', requireAuth, requireRole('principal', 'admin'), (req, re
       entries: overall.total,
     },
     gradeBands,
-    avgByClass: avgByClass.map((c) => ({ ...c, top_student: topPerClass[c.name] || null })),
+    avgByClass: avgByClass.map((c) => ({ ...c, top_student: topPerClass[c.id] || null })),
     avgBySubject: q.avgBySubject.all(term, session).filter((s) => s.avg_score != null),
     topStudents: q.topStudents.all(term, session),
     recent: q.recentScores.all().slice(0, 15),

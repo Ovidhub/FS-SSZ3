@@ -793,6 +793,109 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .welcome-banner p { color: #b9cade; font-size: 13.5px; }
 .welcome-banner .badge { background: rgba(255,255,255,0.14); color: var(--amber-500); }
 
+/* ------------------------------ student journey ------------------------------ */
+
+.journey {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.journey-stage {
+  flex: 1;
+  border: 1.5px solid var(--slate-200);
+  border-radius: var(--radius);
+  padding: 15px 16px;
+  background: var(--slate-50);
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+}
+.journey-stage::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 4px;
+  background: var(--blue-500);
+}
+.journey-stage.tone-amber::before { background: var(--amber-500); }
+.journey-stage.tone-violet::before { background: #7c3aed; }
+.journey-icon { font-size: 21px; margin-bottom: 6px; }
+.journey-name { font-size: 13px; font-weight: 800; color: var(--navy-900); }
+.journey-count { font-size: 27px; font-weight: 800; color: var(--navy-900); line-height: 1.15; letter-spacing: -0.02em; }
+.journey-sub { font-size: 11px; font-weight: 700; color: var(--slate-500); text-transform: uppercase; letter-spacing: 0.06em; }
+.journey-blurb { font-size: 11.5px; color: var(--slate-400); margin-top: 7px; line-height: 1.45; }
+.journey-arrow {
+  display: flex;
+  align-items: center;
+  padding: 0 2px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--slate-400);
+  white-space: nowrap;
+}
+.milestone-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px dashed var(--slate-200);
+}
+
+.journey-progress {
+  background: var(--slate-50);
+  border: 1.5px solid var(--slate-200);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.jp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 11px;
+}
+.jp-stage { display: flex; align-items: center; font-size: 13.5px; color: var(--slate-700); }
+.jp-next { font-size: 12px; color: var(--slate-500); margin-top: 4px; font-weight: 600; }
+.jp-count { font-size: 12px; color: var(--slate-500); white-space: nowrap; }
+.jp-count b { font-size: 16px; color: var(--navy-900); }
+
+.events-list {
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.event-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--slate-100);
+  font-size: 12.5px;
+  color: var(--slate-600);
+}
+.event-row:last-child { border-bottom: 0; }
+.event-row b { color: var(--navy-900); font-size: 12.5px; }
+.event-icon {
+  width: 29px; height: 29px; flex: none;
+  border-radius: 9px;
+  background: var(--slate-100);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 14px;
+}
+.event-detail { font-size: 11.5px; color: var(--slate-400); }
+
+.btn-icon.promote { color: var(--green-600); border-color: #bfe8cd; background: var(--green-50); }
+.btn-icon.promote:hover { background: var(--green-600); color: #fff; border-color: var(--green-600); }
+
+@media (max-width: 820px) {
+  .journey { flex-direction: column; }
+  .journey-arrow { justify-content: center; padding: 4px 0; }
+}
+
 /* ------------------------------ responsive ------------------------------ */
 
 @media (max-width: 920px) {
