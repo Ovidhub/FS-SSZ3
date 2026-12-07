@@ -10,9 +10,11 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { q } = require('./db');
 
+// Stable fallback keeps sessions valid across serverless cold starts/instances.
+// Set SESSION_SECRET in production (Vercel env var) to override.
 const SECRET =
   process.env.SESSION_SECRET ||
-  crypto.randomBytes(32).toString('hex'); // stable for the process lifetime
+  'crownfield-demo-fallback-secret-set-SESSION_SECRET-in-production';
 
 const COOKIE_NAME = 'sas_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours

@@ -15,8 +15,8 @@ const path = require('path');
 const fs = require('fs');
 const bcrypt = require('bcryptjs');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const DB_PATH = path.join(DATA_DIR, 'school.db');
+const DATA_DIR = process.env.DB_DIR || (process.env.VERCEL ? '/tmp' : path.join(__dirname, '..', 'data'));
+const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'school.db');
 const STRUCTURE_VERSION = 'stages-v2';
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -227,7 +227,13 @@ function seed() {
 
   console.log('[db] Seeding demo data...');
 
+  // one bcrypt hash per unique password keeps cold starts fast on serverless
   const hash = (pw) => bcrypt.hashSync(pw, 10);
+  const HASH = {
+    principal: hash('Principal@123'),
+    admin: hash('Admin@123'),
+    teacher: hash('Teacher@123'),
+  };
 
   const insertUser = db.prepare(
     `INSERT INTO users (name, email, phone, password_hash, role) VALUES (?, ?, ?, ?, ?)`
@@ -235,27 +241,27 @@ function seed() {
 
   // ---- staff ----
   const principalId = insertUser.run(
-    'Pastor Grace Adeyemi', 'principal@school.edu', '+234 803 555 0101', hash('Principal@123'), 'principal'
+    'Pastor Grace Adeyemi', 'principal@school.edu', '+234 803 555 0101', HASH.principal, 'principal'
   ).lastInsertRowid;
 
   const adminId = insertUser.run(
-    'Mr. Daniel Okafor', 'admin@school.edu', '+234 806 555 0102', hash('Admin@123'), 'admin'
+    'Mr. Daniel Okafor', 'admin@school.edu', '+234 806 555 0102', HASH.admin, 'admin'
   ).lastInsertRowid;
 
   insertUser.run(
-    'Mrs. Funmi Balogun', 'registrar@school.edu', '+234 802 555 0103', hash('Admin@123'), 'admin'
+    'Mrs. Funmi Balogun', 'registrar@school.edu', '+234 802 555 0103', HASH.admin, 'admin'
   );
 
   const teachers = [
-    ['Mr. Samuel Eze', 'teacher@school.edu', '+234 805 555 0201', 'Teacher@123'],
-    ['Mrs. Ngozi Obi', 'ngozi.obi@school.edu', '+234 805 555 0202', 'Teacher@123'],
-    ['Mr. Tunde Adeleke', 'tunde.adeleke@school.edu', '+234 805 555 0203', 'Teacher@123'],
-    ['Miss Amaka Nwosu', 'amaka.nwosu@school.edu', '+234 805 555 0204', 'Teacher@123'],
-    ['Mr. Ibrahim Musa', 'ibrahim.musa@school.edu', '+234 805 555 0205', 'Teacher@123'],
-    ['Mrs. Blessing Uvie', 'blessing.uvie@school.edu', '+234 805 555 0206', 'Teacher@123'],
+    ['Mr. Samuel Eze', 'teacher@school.edu', '+234 805 555 0201'],
+    ['Mrs. Ngozi Obi', 'ngozi.obi@school.edu', '+234 805 555 0202'],
+    ['Mr. Tunde Adeleke', 'tunde.adeleke@school.edu', '+234 805 555 0203'],
+    ['Miss Amaka Nwosu', 'amaka.nwosu@school.edu', '+234 805 555 0204'],
+    ['Mr. Ibrahim Musa', 'ibrahim.musa@school.edu', '+234 805 555 0205'],
+    ['Mrs. Blessing Uvie', 'blessing.uvie@school.edu', '+234 805 555 0206'],
   ];
-  const teacherIds = teachers.map(([name, email, phone, pw]) =>
-    insertUser.run(name, email, phone, hash(pw), 'teacher').lastInsertRowid
+  const teacherIds = teachers.map(([name, email, phone]) =>
+    insertUser.run(name, email, phone, HASH.teacher, 'teacher').lastInsertRowid
   );
 
   // ---- classes: the 3-stage journey ----

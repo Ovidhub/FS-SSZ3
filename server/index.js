@@ -13,6 +13,7 @@
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const path = require('path');
+const fs = require('fs');
 
 const {
   db, q, STAGES, STAGE_BY_KEY, nextStepFor, milestoneLabel,
@@ -739,7 +740,12 @@ app.get('/api/reports', requireAuth, requireRole('principal', 'admin'), (req, re
 
 /* ================================ STATIC ============================== */
 
-const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+// resolve the static dir for both local runs and the Vercel lambda bundle
+const PUBLIC_CANDIDATES = [
+  path.join(__dirname, '..', 'public'),
+  path.join(process.cwd(), 'public'),
+];
+const PUBLIC_DIR = PUBLIC_CANDIDATES.find((p) => fs.existsSync(path.join(p, 'index.html'))) || PUBLIC_CANDIDATES[0];
 app.use(express.static(PUBLIC_DIR));
 app.get(/^\/(?!api\/).*/, (req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
@@ -752,6 +758,11 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Something went wrong on the server' });
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Crownfield School Administration System running on http://0.0.0.0:${PORT}`);
-});
+// start a plain HTTP server only when run directly (not under Vercel)
+if (require.main === module) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Crownfield School Administration System running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+module.exports = app;
